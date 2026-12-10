@@ -144,9 +144,18 @@ jobs:
 
       - name: Stop and remove old container
         run: |
-          podman stop linux-engine || true
-          podman rm linux-engine || true
-        continue-on-error: true
+          # A plain stop/rm can leave the container behind (Podman sometimes keeps it in
+          # "stopping"), and the next step then fails because the name is taken. Force-remove
+          # it and make sure the name is free before starting the new one.
+          podman rm -f --time 15 linux-engine >/dev/null 2>&1 || true
+          for i in $(seq 1 10); do
+            podman container exists linux-engine || exit 0
+            sleep 2
+            podman rm -f --time 0 linux-engine >/dev/null 2>&1 || true
+          done
+          echo "::error::linux-engine could not be removed"
+          podman ps -a --filter name=linux-engine
+          exit 1
 
       - name: Start new container
         run: |
@@ -192,19 +201,26 @@ jobs:
   security-scan:
     name: Security Scan
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
     needs: build-and-push
     if: github.event_name != 'pull_request'
     
     steps:
       - name: Run Trivy vulnerability scanner
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_USERNAME: ${{ env.DOCKER_USERNAME }}
+          TRIVY_PASSWORD: ${{ secrets.DOCKER_TOKEN }}
         with:
           image-ref: ${{ env.IMAGE_NAME }}:latest
           format: 'sarif'
           output: 'trivy-results.sarif'
 
       - name: Upload Trivy results to GitHub Security tab
-        uses: github/codeql-action/upload-sarif@v3
+        uses: github/codeql-action/upload-sarif@v4
         if: always()
         with:
           sarif_file: 'trivy-results.sarif'
