@@ -186,7 +186,7 @@ jobs:
           podman logs --tail 50 linux-engine
 
       - name: Clean up old images
-        run: podman image prune -af --filter "until=24h"
+        run: podman image prune -f  # dangling only: -a would delete other engines' on-demand images
         continue-on-error: true
 
   security-scan:
@@ -197,7 +197,7 @@ jobs:
     
     steps:
       - name: Run Trivy vulnerability scanner
-        uses: aquasecurity/trivy-action@master
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: ${{ env.IMAGE_NAME }}:latest
           format: 'sarif'
